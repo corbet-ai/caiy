@@ -16,6 +16,27 @@ CARGO_TARGET_DIR="$PWD/target" cargo clippy --locked --all-targets -- -D warning
 CARGO_TARGET_DIR="$PWD/target" cargo fmt --all -- --check
 ```
 
+## Document store
+
+The yard is a document store: every note is a Markdown file with TOML frontmatter under one of three governed folders.
+
+| Folder | What it holds |
+|---|---|
+| `reasons/` | decisions, dated, and why they were taken |
+| `plans/` | what is planned and what is still open |
+| `house/` | the generated house conventions, never edited by hand |
+
+A governed document is `<section>/<name>.md`: the file starts with `+++`, TOML fields, a closing `+++`, then the Markdown body.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `name` | string | yes | document name; equals the file stem, `[a-z0-9_-]+` |
+| `description` | string | yes | one-line, non-empty summary |
+| `date` | string | no | ISO date `YYYY-MM-DD` |
+| `supersedes` | string | no | file stem of the document this one replaces |
+
+Unknown fields are rejected. The library inventory (`caiy::store::collect`) walks the three governed folders and records each document's SHA-256 hex digest and byte count, computed offline by streaming the file.
+
 ## Releases
 
 `caiy` has a release, built only when a release is dispatched (`cidr` via `.ci/release.toml`), never on a commit: one static x86_64 Linux binary (`caiy-v<version>-x86_64-unknown-linux-musl`), plus `SHA256SUMS` added by promotion.
