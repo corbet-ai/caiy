@@ -12,10 +12,14 @@ commands = [
   ["cargo", "fmt", "--all", "--", "--check"],
 ]
 
+[checks.caiy-yard]
+kind = "commands"
+commands = [["cargo", "run", "--locked", "-q", "--", "check", "--root", "."]]
+
 [jobs.verify]
 scheduler = "forgejo"
 runs_on = "linux"
-checks = ["caiy-test"]
+checks = ["caiy-test", "caiy-yard"]
 workflow = "ci"
 command = ["ccid:run-declared-checks"]
 

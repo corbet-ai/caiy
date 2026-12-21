@@ -16,6 +16,19 @@ CARGO_TARGET_DIR="$PWD/target" cargo clippy --locked --all-targets -- -D warning
 CARGO_TARGET_DIR="$PWD/target" cargo fmt --all -- --check
 ```
 
+## Commands
+
+Both commands are read-only over `--root <dir>` (default `.`):
+
+- `caiy check --root <dir>` — parses every governed document under `<dir>` strictly. Prints `ok: <N> documents` on success (including `ok: 0 documents` on an empty store) and exits `0`; on error, prints the error naming the offending document stem to stderr and exits non-zero.
+- `caiy list --root <dir>` — prints one line per governed document in `caiy::store::collect` order: `<section>/<name>  <sha256>  <bytes>  <description>` (two spaces between columns). Prints nothing and exits `0` on an empty store.
+
+CI runs the yard check (`caiy-yard`) with:
+
+```sh
+cargo run --locked -q -- check --root .
+```
+
 ## Document store
 
 The yard is a document store: every note is a Markdown file with TOML frontmatter under one of three governed folders.

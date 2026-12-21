@@ -24,4 +24,12 @@ fn version_and_help_smoke() {
         help_out.contains("Yard"),
         "expected 'Yard' in --help output: {help_out:?}"
     );
+    assert!(
+        help_out.contains("check"),
+        "expected 'check' in --help output: {help_out:?}"
+    );
+    assert!(
+        help_out.contains("list"),
+        "expected 'list' in --help output: {help_out:?}"
+    );
 }
