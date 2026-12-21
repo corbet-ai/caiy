@@ -143,10 +143,12 @@ impl Document {
     /// Load and parse one document from the filesystem.
     pub fn load(path: &Path) -> anyhow::Result<Document> {
         let section = path
-            .parent()
-            .and_then(Path::file_name)
-            .and_then(|name| name.to_str())
-            .and_then(Section::from_dir_name);
+            .components()
+            .filter_map(|component| match component {
+                std::path::Component::Normal(name) => name.to_str(),
+                _ => None,
+            })
+            .find_map(Section::from_dir_name);
         let stem = path
             .file_stem()
             .map(|stem| stem.to_string_lossy().into_owned())
@@ -179,13 +181,117 @@ pub struct Entry {
     pub bytes: u64,
 }
 
+/// The generated house tree is verified by its manifest, not by the
+/// family-document parser: `ckg yard` owns these files and ships them with
+/// their own frontmatter dialect (YAML `---` blocks, `SKILL.md` bundles,
+/// support files). A house file is governed when the manifest at
+/// `house/MANIFEST.toml` lists it with a matching SHA-256; everything the
+/// manifest lists must be present and digest-clean, and every file under
+/// `house/` (plus root `AGENTS.md`) must be listed.
+fn verify_house_tree(root: &Path) -> anyhow::Result<()> {
+    let house_dir = root.join(Section::House.dir_name());
+    let manifest_path = house_dir.join("MANIFEST.toml");
+    if !manifest_path.is_file() {
+        if house_dir.is_dir() {
+            // A house folder without its manifest is not a generated tree.
+            bail!("house/MANIFEST.toml: missing house manifest");
+        }
+        return Ok(());
+    }
+    let manifest_text = std::fs::read_to_string(&manifest_path).with_context(|| {
+        format!(
+            "house/MANIFEST.toml: cannot read {}",
+            manifest_path.display()
+        )
+    })?;
+    let manifest: HouseManifest =
+        toml::from_str(&manifest_text).context("house/MANIFEST.toml: invalid house manifest")?;
+    if !manifest.publisher.starts_with("ckg ") {
+        bail!(
+            "house/MANIFEST.toml: publisher {:?} is not a ckg yard manifest",
+            manifest.publisher
+        );
+    }
+
+    let mut listed: Vec<String> = Vec::new();
+    for file in &manifest.file {
+        if listed.contains(&file.path) {
+            bail!("house/MANIFEST.toml: duplicate path {:?}", file.path);
+        }
+        listed.push(file.path.clone());
+        let on_disk = root.join(&file.path);
+        if !on_disk.is_file() {
+            bail!(
+                "house/MANIFEST.toml: listed file {:?} is missing",
+                file.path
+            );
+        }
+        let (sha256, _) = digest_of(&on_disk)?;
+        if sha256 != file.sha256 {
+            bail!(
+                "document {}: sha256 does not match house/MANIFEST.toml",
+                on_disk
+                    .file_stem()
+                    .map(|stem| stem.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            );
+        }
+    }
+
+    let mut present: Vec<String> = Vec::new();
+    let agents = root.join("AGENTS.md");
+    if agents.is_file() {
+        present.push("AGENTS.md".to_owned());
+    }
+    for item in WalkDir::new(&house_dir) {
+        let item = item.with_context(|| format!("walking {}", house_dir.display()))?;
+        if !item.file_type().is_file() {
+            continue;
+        }
+        let relative = item
+            .path()
+            .strip_prefix(root)
+            .with_context(|| format!("house file {}", item.path().display()))?;
+        // The manifest cannot list its own digest; it is the verifier.
+        if relative == Path::new("house/MANIFEST.toml") {
+            continue;
+        }
+        present.push(relative.to_string_lossy().into_owned());
+    }
+    listed.sort();
+    present.sort();
+    if listed != present {
+        bail!("house/MANIFEST.toml: manifest does not cover exactly the files on disk");
+    }
+    Ok(())
+}
+
+/// The generated part of the yard: root `AGENTS.md` and `house/MANIFEST.toml`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HouseManifest {
+    publisher: String,
+    file: Vec<HouseManifestFile>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HouseManifestFile {
+    path: String,
+    sha256: String,
+}
+
 /// Inventory the governed folders under `root`.
 ///
-/// Missing folders contribute nothing. Every `*.md` file under `reasons/`,
-/// `plans/` or `house/` must parse, or the whole collection fails.
+/// Missing folders contribute nothing. Every `*.md` file under `reasons/` and
+/// `plans/` must parse as a family document, or the whole collection fails.
+/// The generated `house/` tree is instead verified against
+/// `house/MANIFEST.toml` (see [`verify_house_tree`]) and contributes no
+/// entries: its files are house conventions, not family documents.
 pub fn collect(root: &Path) -> anyhow::Result<Vec<Entry>> {
+    verify_house_tree(root)?;
     let mut entries = Vec::new();
-    for section in [Section::Reasons, Section::Plans, Section::House] {
+    for section in [Section::Reasons, Section::Plans] {
         let dir = root.join(section.dir_name());
         if !dir.is_dir() {
             continue;
