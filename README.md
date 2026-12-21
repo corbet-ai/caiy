@@ -50,6 +50,18 @@ A governed document is `<section>/<name>.md`: the file starts with `+++`, TOML f
 
 Unknown fields are rejected. The library inventory (`caiy::store::collect`) walks the three governed folders and records each document's SHA-256 hex digest and byte count, computed offline by streaming the file.
 
+## Yard layout
+
+The governed folders in this repository:
+
+| Folder | What it holds |
+|---|---|
+| `reasons/` | dated decision records and the standing letter table |
+| `plans/` | what is planned and what is still open |
+| `house/` | the generated house conventions (slice 06) |
+
+The generated `house/` tree and `AGENTS.md` arrive in slice 06; this slice seeds only the family's own documents under `reasons/` and `plans/`.
+
 ## Releases
 
 `caiy` has a release, built only when a release is dispatched (`cidr` via `.ci/release.toml`), never on a commit: one static x86_64 Linux binary (`caiy-v<version>-x86_64-unknown-linux-musl`), plus `SHA256SUMS` added by promotion.
