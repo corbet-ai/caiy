@@ -4,7 +4,7 @@
 **Security and dependencies:** watched by Renovate (with OSV vulnerability alerts); an update is merged only when its tests pass. See the [security policy](SECURITY.md).
 <!-- ccid:security:end -->
 
-`caiy` is letter `y` (Yard) of family `cai` in `corbet-ai`, the private architect's office of the family: the concepts and the reasons, what was decided and why, and what is still open. Read this repository before working on any repository of the family.
+`caiy` is letter `y` (Yard) of family `cai` in `corbet-ai`, the architect's office of the family: the concepts and the reasons, what was decided and why, and what is still open. Read this repository before working on any repository of the family.
 
 Tools ask for a bucket (kind and tier), never a model. The order and its fill stay in `corbet-ai/cai`, and this yard only records why.
 
@@ -66,7 +66,7 @@ Agents start with `AGENTS.md`. People start here, then `house/README.md`.
 
 - **Tag:** `caiy-v<version>`, where `<version>` is taken from `Cargo.toml`.
 - **Artifact:** one static `linux-x86_64` Linux binary (`caiy-v<version>-x86_64-unknown-linux-musl`), produced by `.ci/caiy-release-build.sh`. Promotion adds `SHA256SUMS`.
-- **What is not in a release:** the governed yard documents (`reasons/`, `plans/`, and `house/` content of this private repository) are verified in-tree by CI (`caiy-yard` check) and are **not** part of any release artifact. A release carries the binary only, so the yard's private reasons never leave this repository.
+- **What is not in a release:** the governed yard documents (`reasons/`, `plans/`, and `house/` content of this repository) are verified in-tree by CI (`caiy-yard` check) and are **not** part of any release artifact. A release carries the binary only.
 - **Consumer:** `corbet-nix/nixai` (the family deployer; settings in `infra/configs/ai.nix`) consumes the published binary by version and checksum and never compiles `caiy`.
 
 ## Checks and releases

@@ -6,7 +6,7 @@ date = "2026-12-20"
 
 # The yard
 
-This repository is private (the architect's office).
+This repository is the architect's office of the family.
 
 | Folder | What it holds | Who changes it |
 |---|---|---|
