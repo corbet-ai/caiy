@@ -333,3 +333,130 @@ fn digest_of_streams_file() {
     assert_ne!(sha256, changed);
     assert_eq!(changed_bytes, 6);
 }
+
+#[cfg(unix)]
+#[test]
+fn collect_rejects_unlisted_symlink_in_house() {
+    use std::os::unix::fs::symlink;
+
+    let dir = yard();
+    let root = dir.path();
+    write_house_tree(root);
+    let outside = root.join("outside.md");
+    write(&outside, "outside\n");
+    fs::create_dir_all(root.join("house/rules")).expect("create house/rules");
+    symlink(&outside, root.join("house/rules/extra.md")).expect("create symlink");
+
+    let error = collect(root).expect_err("unlisted symlink under house/ rejected");
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("symlink") || message.contains("MANIFEST"),
+        "unexpected error: {message}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn collect_rejects_symlink_agents_md() {
+    use std::os::unix::fs::symlink;
+
+    let dir = yard();
+    let root = dir.path();
+    write_house_tree(root);
+    let outside = root.join("outside-agents.md");
+    let agents_path = root.join("AGENTS.md");
+    fs::rename(&agents_path, &outside).expect("move AGENTS.md outside");
+    symlink(&outside, &agents_path).expect("symlink AGENTS.md");
+
+    let error = collect(root).expect_err("symlink AGENTS.md rejected");
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("symlink") || message.contains("AGENTS.md"),
+        "unexpected error: {message}"
+    );
+}
+
+#[test]
+fn collect_rejects_out_of_root_manifest_path_before_opening() {
+    let dir = yard();
+    let root = dir.path().join("yard");
+    fs::create_dir_all(&root).expect("create yard root");
+    let outside = dir.path().join("secret.txt");
+    write(&outside, "do-not-open\n");
+    let wrong_digest = "0".repeat(64);
+    let manifest = format!(
+        "publisher = \"ckg test\"\n\n[[file]]\npath = \"{}\"\nsha256 = \"{wrong_digest}\"\n",
+        outside.display()
+    );
+    write(&root.join("house/MANIFEST.toml"), &manifest);
+
+    let error = collect(&root).expect_err("absolute manifest path rejected");
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("MANIFEST.toml") && !message.contains("sha256 does not match"),
+        "must reject invalid path before opening/hashing: {message}"
+    );
+
+    let parent_manifest = format!(
+        "publisher = \"ckg test\"\n\n[[file]]\npath = \"../secret.txt\"\nsha256 = \"{wrong_digest}\"\n"
+    );
+    write(&root.join("house/MANIFEST.toml"), &parent_manifest);
+    let error = collect(&root).expect_err("parent traversal manifest path rejected");
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("MANIFEST.toml") && !message.contains("sha256 does not match"),
+        "must reject parent traversal path before opening/hashing: {message}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn collect_rejects_symlink_in_reasons() {
+    use std::os::unix::fs::symlink;
+
+    let dir = yard();
+    let root = dir.path();
+    let outside = root.join("link.md");
+    write(&outside, &valid_document("link"));
+    write(&root.join("reasons/one.md"), &valid_document("one"));
+    symlink(&outside, root.join("reasons/link.md")).expect("symlink in reasons");
+
+    let error = collect(root).expect_err("symlink under reasons/ rejected");
+    let message = format!("{error:#}");
+    assert!(message.contains("symlink"), "unexpected error: {message}");
+}
+
+#[test]
+fn collect_rejects_missing_and_non_dir_root() {
+    let dir = yard();
+    let missing = dir.path().join("does-not-exist");
+    assert!(collect(&missing).is_err(), "missing root must fail");
+
+    let file_root = dir.path().join("not-a-dir");
+    write(&file_root, "plain file\n");
+    assert!(collect(&file_root).is_err(), "non-directory root must fail");
+}
+
+#[test]
+fn section_ignores_ancestor_dir_names() {
+    let dir = yard();
+    let yard_a = dir.path().join("plans/my-yard");
+    let reason_path = yard_a.join("reasons/one.md");
+    write(&reason_path, &valid_document("one"));
+
+    let doc = Document::load(&reason_path).expect("load reason under ancestor named plans");
+    assert_eq!(doc.section, Section::Reasons);
+    let entries = collect(&yard_a).expect("collect under ancestor named plans");
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].section, Section::Reasons);
+
+    let yard_b = dir.path().join("house/my-yard");
+    let plan_path = yard_b.join("plans/two.md");
+    write(&plan_path, &valid_document("two"));
+
+    let doc = Document::load(&plan_path).expect("load plan under ancestor named house");
+    assert_eq!(doc.section, Section::Plans);
+    let entries = collect(&yard_b).expect("collect under ancestor named house");
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].section, Section::Plans);
+}

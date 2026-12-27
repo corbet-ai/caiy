@@ -143,7 +143,10 @@ impl Document {
     /// Load and parse one document from the filesystem.
     pub fn load(path: &Path) -> anyhow::Result<Document> {
         let section = path
-            .components()
+            .parent()
+            .into_iter()
+            .flat_map(Path::components)
+            .rev()
             .filter_map(|component| match component {
                 std::path::Component::Normal(name) => name.to_str(),
                 _ => None,
@@ -156,6 +159,14 @@ impl Document {
         let Some(section) = section else {
             bail!("document {stem}: not under reasons/, plans/ or house/");
         };
+        Self::load_with_section(section, path)
+    }
+
+    fn load_with_section(section: Section, path: &Path) -> anyhow::Result<Document> {
+        let stem = path
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let text = std::fs::read_to_string(path)
             .with_context(|| format!("document {stem}: cannot read {}", path.display()))?;
         let mut document = Document::parse(section, &stem, &text)?;
@@ -181,6 +192,60 @@ pub struct Entry {
     pub bytes: u64,
 }
 
+/// Whether `path` may stand in `house/MANIFEST.toml`: `AGENTS.md` or a plain path below `house/`.
+fn validate_house_manifest_path(path: &str) -> anyhow::Result<()> {
+    use std::path::Component;
+    if path.is_empty() || path.contains('\\') || path.contains("//") || path.ends_with('/') {
+        bail!("house/MANIFEST.toml: invalid path {path:?}");
+    }
+    if path != "AGENTS.md" && (!path.starts_with("house/") || path == "house/MANIFEST.toml") {
+        bail!("house/MANIFEST.toml: invalid path {path:?}");
+    }
+    for component in Path::new(path).components() {
+        if !matches!(component, Component::Normal(_)) {
+            bail!("house/MANIFEST.toml: invalid path {path:?}");
+        }
+    }
+    Ok(())
+}
+
+/// The metadata of `rel` below `root`, walked part by part so that no link leads out of the tree;
+/// `None` where nothing is there.
+fn check_no_symlink_components(
+    root: &Path,
+    rel: &Path,
+) -> anyhow::Result<Option<std::fs::Metadata>> {
+    use std::io::ErrorKind;
+    use std::path::Component;
+    let mut cur = root.to_path_buf();
+    let mut parts = rel.components().peekable();
+    let mut last_meta = None;
+    while let Some(part) = parts.next() {
+        let Component::Normal(name) = part else {
+            bail!("house/MANIFEST.toml: invalid path {:?}", rel.display());
+        };
+        cur.push(name);
+        let meta = match std::fs::symlink_metadata(&cur) {
+            Ok(meta) => meta,
+            Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(err) => {
+                return Err(err).with_context(|| format!("inspect {}", cur.display()));
+            }
+        };
+        if meta.file_type().is_symlink() {
+            bail!(
+                "house/MANIFEST.toml: symlink {} is not allowed",
+                cur.display()
+            );
+        }
+        if parts.peek().is_some() && !meta.file_type().is_dir() {
+            return Ok(None);
+        }
+        last_meta = Some(meta);
+    }
+    Ok(last_meta)
+}
+
 /// The generated house tree is verified by its manifest, not by the
 /// family-document parser: `ckg yard` owns these files and ships them with
 /// their own frontmatter dialect (YAML `---` blocks, `SKILL.md` bundles,
@@ -190,9 +255,37 @@ pub struct Entry {
 /// `house/` (plus root `AGENTS.md`) must be listed.
 fn verify_house_tree(root: &Path) -> anyhow::Result<()> {
     let house_dir = root.join(Section::House.dir_name());
+    let house_meta = match std::fs::symlink_metadata(&house_dir) {
+        Ok(meta) => Some(meta),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(err) => return Err(err).with_context(|| format!("inspect {}", house_dir.display())),
+    };
+    if let Some(meta) = &house_meta
+        && meta.file_type().is_symlink()
+    {
+        bail!(
+            "house/MANIFEST.toml: symlink {} is not allowed",
+            house_dir.display()
+        );
+    }
     let manifest_path = house_dir.join("MANIFEST.toml");
-    if !manifest_path.is_file() {
-        if house_dir.is_dir() {
+    let manifest_meta = match std::fs::symlink_metadata(&manifest_path) {
+        Ok(meta) => Some(meta),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(err) => {
+            return Err(err).with_context(|| format!("inspect {}", manifest_path.display()));
+        }
+    };
+    if let Some(meta) = &manifest_meta
+        && meta.file_type().is_symlink()
+    {
+        bail!(
+            "house/MANIFEST.toml: symlink {} is not allowed",
+            manifest_path.display()
+        );
+    }
+    if !manifest_meta.is_some_and(|m| m.file_type().is_file()) {
+        if house_meta.is_some_and(|m| m.file_type().is_dir()) {
             // A house folder without its manifest is not a generated tree.
             bail!("house/MANIFEST.toml: missing house manifest");
         }
@@ -215,17 +308,19 @@ fn verify_house_tree(root: &Path) -> anyhow::Result<()> {
 
     let mut listed: Vec<String> = Vec::new();
     for file in &manifest.file {
+        validate_house_manifest_path(&file.path)?;
         if listed.contains(&file.path) {
             bail!("house/MANIFEST.toml: duplicate path {:?}", file.path);
         }
         listed.push(file.path.clone());
-        let on_disk = root.join(&file.path);
-        if !on_disk.is_file() {
+        let on_disk_meta = check_no_symlink_components(root, Path::new(&file.path))?;
+        if !on_disk_meta.is_some_and(|m| m.file_type().is_file()) {
             bail!(
                 "house/MANIFEST.toml: listed file {:?} is missing",
                 file.path
             );
         }
+        let on_disk = root.join(&file.path);
         let (sha256, _) = digest_of(&on_disk)?;
         if sha256 != file.sha256 {
             bail!(
@@ -240,11 +335,26 @@ fn verify_house_tree(root: &Path) -> anyhow::Result<()> {
 
     let mut present: Vec<String> = Vec::new();
     let agents = root.join("AGENTS.md");
-    if agents.is_file() {
-        present.push("AGENTS.md".to_owned());
+    match std::fs::symlink_metadata(&agents) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            bail!(
+                "house/MANIFEST.toml: symlink {} is not allowed",
+                agents.display()
+            );
+        }
+        Ok(meta) if meta.file_type().is_file() => present.push("AGENTS.md".to_owned()),
+        Ok(_) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err).with_context(|| format!("inspect {}", agents.display())),
     }
     for item in WalkDir::new(&house_dir) {
         let item = item.with_context(|| format!("walking {}", house_dir.display()))?;
+        if item.file_type().is_symlink() {
+            bail!(
+                "house/MANIFEST.toml: symlink {} is not allowed under house/",
+                item.path().display()
+            );
+        }
         if !item.file_type().is_file() {
             continue;
         }
@@ -289,15 +399,39 @@ struct HouseManifestFile {
 /// `house/MANIFEST.toml` (see [`verify_house_tree`]) and contributes no
 /// entries: its files are house conventions, not family documents.
 pub fn collect(root: &Path) -> anyhow::Result<Vec<Entry>> {
+    let root_meta = std::fs::metadata(root)
+        .with_context(|| format!("root {} does not exist or cannot be read", root.display()))?;
+    if !root_meta.is_dir() {
+        bail!("root {} is not a directory", root.display());
+    }
     verify_house_tree(root)?;
     let mut entries = Vec::new();
     for section in [Section::Reasons, Section::Plans] {
         let dir = root.join(section.dir_name());
-        if !dir.is_dir() {
+        let dir_meta = match std::fs::symlink_metadata(&dir) {
+            Ok(meta) => meta,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => return Err(err).with_context(|| format!("inspect {}", dir.display())),
+        };
+        if dir_meta.file_type().is_symlink() {
+            bail!(
+                "symlink {} is not allowed under {}/",
+                dir.display(),
+                section.dir_name()
+            );
+        }
+        if !dir_meta.file_type().is_dir() {
             continue;
         }
         for item in WalkDir::new(&dir) {
             let item = item.with_context(|| format!("walking {}", dir.display()))?;
+            if item.file_type().is_symlink() {
+                bail!(
+                    "symlink {} is not allowed under {}/",
+                    item.path().display(),
+                    section.dir_name()
+                );
+            }
             if !item.file_type().is_file() {
                 continue;
             }
@@ -305,7 +439,7 @@ pub fn collect(root: &Path) -> anyhow::Result<Vec<Entry>> {
             if path.extension().and_then(|extension| extension.to_str()) != Some("md") {
                 continue;
             }
-            let document = Document::load(path)?;
+            let document = Document::load_with_section(section, path)?;
             let (sha256, bytes) = digest_of(path)?;
             entries.push(Entry {
                 section: document.section,

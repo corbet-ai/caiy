@@ -180,3 +180,46 @@ fn list_fails_on_invalid_document() {
         "expected stderr to name bad-doc, got: {stderr:?}"
     );
 }
+
+#[test]
+fn check_and_list_fail_on_missing_root() {
+    let dir = yard();
+    let missing = dir.path().join("missing-root");
+
+    let check = caiy()
+        .args(["check", "--root"])
+        .arg(&missing)
+        .output()
+        .expect("run caiy check on missing root");
+    assert!(!check.status.success(), "expected non-zero exit for check");
+    assert!(!String::from_utf8_lossy(&check.stdout).contains("ok: 0 documents"));
+
+    let list = caiy()
+        .args(["list", "--root"])
+        .arg(&missing)
+        .output()
+        .expect("run caiy list on missing root");
+    assert!(!list.status.success(), "expected non-zero exit for list");
+}
+
+#[test]
+fn list_uses_yard_section_under_ancestor_named_plans() {
+    let dir = yard();
+    let root = dir.path().join("plans/my-yard");
+    write(
+        &root.join("reasons/one.md"),
+        &valid_document("one", "reason summary"),
+    );
+
+    let output = caiy()
+        .args(["list", "--root"])
+        .arg(&root)
+        .output()
+        .expect("run caiy list");
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.starts_with("reasons/one  "),
+        "expected reasons/one, got: {stdout:?}"
+    );
+}
