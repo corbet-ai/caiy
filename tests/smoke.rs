@@ -10,7 +10,7 @@ fn version_and_help_smoke() {
     assert!(version.status.success(), "caiy --version failed");
     let version_out = String::from_utf8_lossy(&version.stdout);
     assert!(
-        version_out.starts_with(&format!("{} ", caiy::CRATE_NAME)),
+        version_out.starts_with("caiy "),
         "unexpected --version output: {version_out:?}"
     );
 

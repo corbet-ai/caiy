@@ -3,7 +3,4 @@
 //! The [`store`] module is the yard document store: governed Markdown documents
 //! with strict frontmatter parsing and a SHA-256 inventory.
 
-/// The crate name.
-pub const CRATE_NAME: &str = "caiy";
-
 pub mod store;
