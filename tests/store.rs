@@ -316,22 +316,34 @@ fn digest_of_streams_file() {
     write(&path, "hello");
     let (sha256, bytes) = digest_of(&path).expect("digest file");
     assert_eq!(bytes, 5);
-    assert_eq!(sha256.len(), 64);
-    assert!(
-        sha256
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
-        "sha256 is lowercase hex: {sha256:?}"
+    assert_eq!(
+        sha256,
+        "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
     );
 
-    // The digest is content-addressed: same content, same digest; changed
-    // content, changed digest. Never a hard-coded digest literal.
     let (again, _) = digest_of(&path).expect("digest file again");
     assert_eq!(sha256, again);
+    write(&path, "hfllo");
+    let (same_len_changed, same_len_bytes) =
+        digest_of(&path).expect("digest same-length changed file");
+    assert_eq!(same_len_bytes, 5);
+    assert_ne!(sha256, same_len_changed);
     write(&path, "hello!");
     let (changed, changed_bytes) = digest_of(&path).expect("digest changed file");
     assert_ne!(sha256, changed);
     assert_eq!(changed_bytes, 6);
+
+    let large_path = dir.path().join("large");
+    let mut large = vec![b'a'; 70_000];
+    fs::write(&large_path, &large).expect("write large file");
+    let (large_sha, large_bytes) = digest_of(&large_path).expect("digest large file");
+    assert_eq!(large_bytes, 70_000);
+    large[66_000] = b'b';
+    fs::write(&large_path, &large).expect("write mutated large file");
+    let (large_mut_sha, large_mut_bytes) =
+        digest_of(&large_path).expect("digest mutated large file");
+    assert_eq!(large_mut_bytes, 70_000);
+    assert_ne!(large_sha, large_mut_sha);
 }
 
 #[cfg(unix)]

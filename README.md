@@ -79,5 +79,3 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo fmt --all -- --check
 cargo run --locked -q -- check --root .
 ```
-
-The CI/release gate runs `runner-suite` against the repository commit (including the release-build verification via `RUNNER_SUITE_RELEASE`).

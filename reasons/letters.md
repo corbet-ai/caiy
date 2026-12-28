@@ -31,7 +31,7 @@ description = "The cai letters and the repository each one becomes"
 | u | `caiu` | Usage | Usage |
 | v | `caiv` | Vendors | Vendors |
 | w | `caiw` | Weights | Weights |
-| x | `caix` | Translation at the border | Translation at the border (protocols; skills and briefs rendered per harness and tier) |
+| x | `caix` | Translation at the border | Translation at the border (protocols; briefs rendered per harness and tier) |
 | y | `caiy` | Yard | Yard |
 | z | `caiz` | Zones | Zones |
 
